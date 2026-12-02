@@ -3,16 +3,24 @@ provider "aws" {
   region = var.region
 }
 
+# Obtener automáticamente las subredes de tu VPC por defecto
+data "aws_subnets" "subredes_default" {
+  filter {
+    name   = "vpc-id"
+    values = ["vpc-0666445141ab6fc0e"]
+  }
+}
+
 # Crear grupos de seguridad para instancias
 resource "aws_security_group" "mi-sg-instancias-terraform_14" {
-  name        = "mi-security-group-instancias-terraform-14"
+  name        = "mi-security-group-instancias-terraform-14-v2"
   description = "Prueba desde terraform"
   vpc_id      = "vpc-0666445141ab6fc0e"
 }
 
 # Crear grupos de seguridad para EFS
 resource "aws_security_group" "mi-sg-efs-terraform_14" {
-  name        = "mi-security-group-efs-terraform-14"
+  name        = "mi-security-group-efs-terraform-14-v2"
   description = "Prueba desde terraform"
   vpc_id      = "vpc-0666445141ab6fc0e"
 }
@@ -53,14 +61,34 @@ resource "aws_vpc_security_group_ingress_rule" "entrada_efs" {
   referenced_security_group_id = aws_security_group.mi-sg-instancias-terraform_14.id
 }
 
-# # Declaracion de los recursos de AWS
-# resource "aws_instance" "mi_instancia_efs" {
-#   ami                    = var.ami_id
-#   instance_type          = var.tipo_instancia
-#   key_name               = var.nombre_llave
-#   vpc_security_group_ids = [aws_security_group.mi-sg-instancias-terraform_14.id]
-#   count                  = var.cantidad_instancias
-#   tags = {
-#     Name = "Mi Instancia EFS - ${count.index}"
-#   }
-# }
+# --- RECURSOS EFS ---
+# 1. Crear el sistema de archivos EFS
+resource "aws_efs_file_system" "mi_efs" {
+  creation_token = "mi-efs-terraform-14"
+  encrypted      = true
+
+  tags = {
+    Name = "Mi EFS Terraform"
+  }
+}
+
+# 2. Crear los puntos de montaje (Mount Targets) en las subredes por defecto
+# Esto permite que ambas instancias alcancen el EFS sin importar en qué zona caigan
+resource "aws_efs_mount_target" "efs_mount" {
+  for_each        = toset(data.aws_subnets.subredes_default.ids)
+  file_system_id  = aws_efs_file_system.mi_efs.id
+  subnet_id       = each.value
+  security_groups = [aws_security_group.mi-sg-efs-terraform_14.id]
+}
+
+# Declaracion de los recursos de AWS
+resource "aws_instance" "mi_instancia_efs" {
+ami                    = var.ami_id
+   instance_type          = var.tipo_instancia
+   key_name               = var.nombre_llave
+   vpc_security_group_ids = [aws_security_group.mi-sg-instancias-terraform_14.id]
+   count                  = var.cantidad_instancias
+   tags = {
+     Name = "Mi Instancia EFS - ${count.index}"
+   }
+ }
